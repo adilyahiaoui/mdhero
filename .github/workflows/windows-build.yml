@@ -37,9 +37,12 @@ jobs:
       - name: Build frontend
         run: pnpm install && pnpm build
 
-      - name: Rust tests
+      # Unit tests only: the menu_window test binary can't start on a
+      # Windows runner (STATUS_ENTRYPOINT_NOT_FOUND, no comctl32 v6 manifest);
+      # upstream runs it on Linux only.
+      - name: Rust unit tests
         working-directory: src-tauri
-        run: cargo test
+        run: cargo test --lib
 
       - name: Build installers
         run: pnpm tauri build

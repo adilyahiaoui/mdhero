@@ -136,15 +136,41 @@ fn strip_verbatim_prefix(path: String) -> String {
     path
 }
 
+/// The directory MDHero was started from (#230). Relative command-line paths
+/// are resolved against it, since the process's own working directory is moved
+/// away at startup on Windows.
+static LAUNCH_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+pub fn remember_launch_dir() {
+    if let Ok(dir) = std::env::current_dir() {
+        let _ = LAUNCH_DIR.set(dir);
+    }
+    // Windows keeps a handle open on the working directory, which locks that
+    // folder against rename/delete. Park it on the executable's own folder.
+    #[cfg(target_os = "windows")]
+    if let Some(exe_dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|p| p.to_path_buf()))
+    {
+        let _ = std::env::set_current_dir(exe_dir);
+    }
+}
+
+fn launch_dir() -> Result<std::path::PathBuf, String> {
+    match LAUNCH_DIR.get() {
+        Some(dir) => Ok(dir.clone()),
+        None => std::env::current_dir()
+            .map_err(|e| format!("Failed to determine current directory: {}", e)),
+    }
+}
+
 #[tauri::command]
 pub fn resolve_path(path: String) -> Result<String, String> {
     let p = Path::new(&path);
     let absolute = if p.is_absolute() {
         p.to_path_buf()
     } else {
-        std::env::current_dir()
-            .map_err(|e| format!("Failed to determine current directory: {}", e))?
-            .join(p)
+        launch_dir()?.join(p)
     };
 
     absolute

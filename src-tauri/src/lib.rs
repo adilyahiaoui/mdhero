@@ -1,5 +1,6 @@
 mod commands;
 pub mod menu;
+mod persist;
 mod single_window;
 mod watcher;
 
@@ -93,6 +94,12 @@ fn parse_mdhero_url(url: &tauri::Url) -> Option<String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // #230: on Windows the process working directory holds an open handle on
+    // the folder MDHero was started from (the folder of the file double-clicked
+    // in Explorer), so that folder can't be renamed or deleted until the app
+    // exits. Remember it for resolving relative CLI paths, then move away.
+    commands::remember_launch_dir();
+
     let context = tauri::generate_context!();
     let builder = tauri::Builder::default();
 
@@ -129,6 +136,7 @@ pub fn run() {
             commands::list_folder_md_files,
             commands::quit_app,
             commands::show_ai_context_menu,
+            persist::save_local_store,
             watcher::watch_file,
             watcher::unwatch_file,
             watcher::stop_watching,
@@ -141,6 +149,22 @@ pub fn run() {
             let handle = app.handle().clone();
             let menu = menu::create_menu(&handle)?;
             app.set_menu(menu)?;
+
+            // The main window is built here rather than from tauri.conf.json
+            // ("create": false) so it can carry the script that restores the
+            // saved settings before the page's own code runs (see persist.rs).
+            let saved = persist::load(&handle);
+            let window_config = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|w| w.label == "main")
+                .cloned()
+                .expect("tauri.conf.json must define the main window");
+            tauri::WebviewWindowBuilder::from_config(&handle, &window_config)?
+                .initialization_script(persist::init_script(saved.as_ref()))
+                .build()?;
 
             // Red-button (window) close routes through the frontend quit guard
             // instead of closing, so unsaved changes get a confirm dialog (#54).

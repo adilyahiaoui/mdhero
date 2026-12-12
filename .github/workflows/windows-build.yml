@@ -1,0 +1,54 @@
+name: Windows build (fork)
+
+# Builds the Windows installers for this fork's fix branches, on GitHub's
+# Windows runners (they already have the MSVC toolchain). No signing, no
+# release: the installers are uploaded as a workflow artifact.
+
+on:
+  push:
+    branches: ["fixes/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      # tauri-build needs frontendDist (../build) to exist before cargo runs.
+      - name: Build frontend
+        run: pnpm install && pnpm build
+
+      - name: Rust tests
+        working-directory: src-tauri
+        run: cargo test
+
+      - name: Build installers
+        run: pnpm tauri build
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: mdhero-windows
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/mdhero.exe
+          if-no-files-found: error

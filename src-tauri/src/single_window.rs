@@ -5,8 +5,9 @@
 //! settings kept in localStorage, exist. So this one preference lives in a file
 //! Rust reads at startup.
 //!
-//! Off by default: a launch opening its own window stays the behaviour, as the
-//! discussion on #71 asked. On macOS the setting does not apply, since the OS
+//! On by default (#196, #221): opening a file from Explorer adds a tab to the
+//! running window instead of starting a second window that also restores the
+//! old tabs. Only a saved "false" (the user turned it off) disables it. On macOS the setting does not apply, since the OS
 //! already routes a file opened while MDHero runs to the running app
 //! (`RunEvent::Opened`).
 
@@ -30,17 +31,20 @@ fn prefs_path(identifier: &str) -> Option<PathBuf> {
     dirs::config_dir().map(|dir| dir.join(identifier).join(PREFS_FILE))
 }
 
+/// Default when nothing valid has been saved.
+const DEFAULT_ENABLED: bool = true;
+
 fn parse_enabled(json: &str) -> bool {
     serde_json::from_str::<WindowMode>(json)
         .map(|mode| mode.open_in_existing_window)
-        .unwrap_or(false)
+        .unwrap_or(DEFAULT_ENABLED)
 }
 
 pub fn is_enabled(identifier: &str) -> bool {
     prefs_path(identifier)
         .and_then(|path| std::fs::read_to_string(path).ok())
         .map(|json| parse_enabled(&json))
-        .unwrap_or(false)
+        .unwrap_or(DEFAULT_ENABLED)
 }
 
 /// Whether the single-instance plugin can be registered on this machine.
@@ -135,16 +139,21 @@ mod tests {
     }
 
     #[test]
-    fn anything_unreadable_means_off() {
-        assert!(!parse_enabled(""));
-        assert!(!parse_enabled("not json"));
-        assert!(!parse_enabled("{}"));
-        assert!(!parse_enabled(r#"{"openInExistingWindow":"yes"}"#));
+    fn anything_unreadable_means_the_default_on() {
+        assert!(parse_enabled(""));
+        assert!(parse_enabled("not json"));
+        assert!(parse_enabled("{}"));
+        assert!(parse_enabled(r#"{"openInExistingWindow":"yes"}"#));
     }
 
     #[test]
-    fn no_preference_file_means_off() {
-        assert!(!is_enabled("com.mdhero.test.no-such-identifier"));
+    fn a_saved_off_is_respected() {
+        assert!(!parse_enabled(r#"{"openInExistingWindow":false}"#));
+    }
+
+    #[test]
+    fn no_preference_file_means_on() {
+        assert!(is_enabled("com.mdhero.test.no-such-identifier"));
     }
 
     #[cfg(any(target_os = "windows", target_os = "linux"))]

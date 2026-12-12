@@ -119,6 +119,7 @@ export function installFakeBackend(seed: FakeSeed): void {
     },
     quit_app: () => null,
     show_ai_context_menu: () => null,
+    save_local_store: () => null,
     watch_file: ({ path }) => {
       watched.add(path);
       return null;

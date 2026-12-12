@@ -27,6 +27,7 @@
   import { settings, getContentMaxWidth, stepFontSize, DEFAULT_FONT_SIZE } from "$lib/stores/settings";
   import { initFileWatcher, stopFileWatcher } from "$lib/tauri/watcher";
   import { restoreSession } from "$lib/tauri/session";
+  import { quitApp } from "$lib/tauri/app";
   import { attachSplitSync, type SplitSync } from "$lib/utils/split-sync";
   import { themeMode, cycleTheme } from "$lib/stores/theme";
   import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -709,11 +710,11 @@
     if (activeTab && activeTab.id !== HOME_TAB_ID) {
       const closed = await handleCloseTab(activeTab.id);
       if (closed && tabsBeforeClose === 1) {
-        invoke("quit_app").catch(() => {});
+        void quitApp();
       }
     } else if (tabsBeforeClose === 0) {
       // Active is home tab and no file tabs are open → quit
-      invoke("quit_app").catch(() => {});
+      void quitApp();
     }
     // Else: home tab is active with file tabs in background — do nothing.
   }
@@ -807,7 +808,7 @@
         }
       }
       saveProgressNow();
-      invoke("quit_app").catch(() => {});
+      void quitApp();
     };
     (window as any).__mdhero_check_updates = async () => {
       if (get(checkInFlight)) return;
@@ -883,8 +884,9 @@
       try {
         const { invoke } = await import("@tauri-apps/api/core");
         const openedFiles = await invoke<string[]>("get_opened_files");
-        if (openedFiles.length > 0) {
-          await openFile(openedFiles[0]);
+        // Several files can arrive at once (multi-select + Open With).
+        for (const path of openedFiles) {
+          await openFile(path);
         }
       } catch {}
 
